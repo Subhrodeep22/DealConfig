@@ -1,45 +1,24 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import {
+  currencyFractionDigits,
+  proposalCurrencySchema,
+  proposalStatusSchema,
+  supportedCurrencies,
+  type ProposalCurrency,
+} from "@/lib/services/proposal-currency";
 
-export const supportedCurrencies = [
-  "AED",
-  "AUD",
-  "BHD",
-  "CAD",
-  "EUR",
-  "GBP",
-  "INR",
-  "JPY",
-  "KWD",
-  "SGD",
-  "USD",
-] as const;
-
-export const proposalCurrencySchema = z.enum(supportedCurrencies);
-export const proposalStatusSchema = z.enum([
-  "DRAFT",
-  "PUBLISHED",
-  "ACCEPTED",
-  "EXPIRED",
-]);
-
-export type ProposalCurrency = z.infer<typeof proposalCurrencySchema>;
-
-const currencyFractionDigits: Record<ProposalCurrency, number> = {
-  AED: 2,
-  AUD: 2,
-  BHD: 3,
-  CAD: 2,
-  EUR: 2,
-  GBP: 2,
-  INR: 2,
-  JPY: 0,
-  KWD: 3,
-  SGD: 2,
-  USD: 2,
+export {
+  currencyFractionDigits,
+  proposalCurrencySchema,
+  proposalStatusSchema,
+  supportedCurrencies,
 };
+export type { ProposalCurrency };
+
+const statusSchema = proposalStatusSchema;
 
 const maxMinorUnits = BigInt(2_147_483_647);
 const decimalAmountSchema = z
@@ -78,8 +57,7 @@ const milestoneSchema = z
   })
   .strict();
 
-export const createProposalInputSchema = z
-  .object({
+const proposalInputShape = {
     title: z.string().trim().min(1).max(160).describe("Proposal title."),
     clientName: z.string().trim().max(120).optional(),
     clientCompany: z.string().trim().max(160).optional(),
@@ -92,16 +70,27 @@ export const createProposalInputSchema = z
     basePrice: decimalAmountSchema.describe(
       "One-time base project price as a decimal string in major currency units. Example: INR \"1000.00\" means ₹1,000.00, not 100000 paise.",
     ),
-    scope: z.array(z.string().trim().min(1).max(500)).max(100).default([]),
-    addOns: z.array(addOnSchema).max(50).default([]),
-    maintenancePlans: z.array(maintenancePlanSchema).max(20).default([]),
-    milestones: z.array(milestoneSchema).max(50).default([]),
+    scope: z.array(z.string().trim().min(1).max(500)).max(100),
+    addOns: z.array(addOnSchema).max(50),
+    maintenancePlans: z.array(maintenancePlanSchema).max(20),
+    milestones: z.array(milestoneSchema).max(50),
     estimatedDuration: z.string().trim().max(100).optional(),
     terms: z.string().trim().max(5000).optional(),
     expiresAt: z.iso.datetime().optional(),
+  };
+
+const proposalInputObjectSchema = z.object(proposalInputShape).strict();
+const createProposalObjectSchema = proposalInputObjectSchema
+  .extend({
+    scope: proposalInputShape.scope.default([]),
+    addOns: proposalInputShape.addOns.default([]),
+    maintenancePlans: proposalInputShape.maintenancePlans.default([]),
+    milestones: proposalInputShape.milestones.default([]),
   })
-  .strict()
-  .superRefine((input, ctx) => {
+  .strict();
+
+export const createProposalInputSchema =
+  createProposalObjectSchema.superRefine((input, ctx) => {
     const amounts = [
       { path: ["basePrice"], value: input.basePrice },
       ...input.addOns.map((addOn, index) => ({
@@ -128,15 +117,31 @@ export const createProposalInputSchema = z
     }
   });
 
+export const updateProposalInputSchema = proposalInputObjectSchema
+  .partial()
+  .strict()
+  .superRefine((input, ctx) => {
+    if (Object.keys(input).length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "At least one proposal field must be provided.",
+      });
+    }
+  });
+
 export const listProposalsInputSchema = z
   .object({
     limit: z.number().int().min(1).max(100).default(20),
-    status: proposalStatusSchema.optional(),
+    status: statusSchema.optional(),
   })
   .strict();
 
 export function toMinorUnits(amount: string, currency: ProposalCurrency): number {
-  const [whole, fraction = ""] = amount.split(".");
+  const parsedAmount = decimalAmountSchema.safeParse(amount);
+  if (!parsedAmount.success) {
+    throw new Error("Enter a non-negative decimal amount.");
+  }
+  const [whole, fraction = ""] = parsedAmount.data.split(".");
   const digits = currencyFractionDigits[currency];
 
   if (fraction.length > digits) {
@@ -166,11 +171,13 @@ export async function createProposal(userId: string, input: unknown) {
   const proposal = createProposalInputSchema.parse(input);
   const basePrice = toMinorUnits(proposal.basePrice, proposal.currency);
   const addOns = proposal.addOns.map((addOn) => ({
+    id: randomUUID(),
     name: addOn.name,
     ...(addOn.description ? { description: addOn.description } : {}),
     priceMinorUnits: toMinorUnits(addOn.price, proposal.currency),
   }));
   const maintenancePlans = proposal.maintenancePlans.map((plan) => ({
+    id: randomUUID(),
     name: plan.name,
     ...(plan.description ? { description: plan.description } : {}),
     recurringPriceMinorUnits: toMinorUnits(
@@ -272,6 +279,18 @@ export async function getProposal(userId: string, proposalId: string) {
       publishedAt: true,
       createdAt: true,
       updatedAt: true,
+      response: {
+        select: {
+          customerName: true,
+          customerEmail: true,
+          selectedAddOns: true,
+          selectedPlan: true,
+          finalPrice: true,
+          recurringPrice: true,
+          acceptedSnapshot: true,
+          acceptedAt: true,
+        },
+      },
     },
   });
 

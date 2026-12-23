@@ -69,11 +69,44 @@ proposal query. The MCP tools are:
 - `list_proposals` lists only the signed-in seller's proposals.
 - `get_proposal` retrieves a proposal by its DealConfig ID, with cross-account
   access reported as not found.
+- `update_proposal` updates an owned draft; published and accepted proposals
+  cannot be edited.
+- `publish_proposal` validates commercial details and returns the customer's
+  public proposal URL.
 
 Tool monetary inputs are decimal strings in major currency units (for example,
 `"1000.00"` INR means 1,000 rupees, not 100,000 paise). Responses label stored
 values as integer minor currency units. Supported currencies are AED, AUD, BHD,
 CAD, EUR, GBP, INR, JPY, KWD, SGD, and USD.
+
+### Proposal lifecycle APIs
+
+Authenticated seller endpoints use the Better Auth browser session and apply
+seller ownership checks:
+
+- `GET /api/proposals` and `POST /api/proposals`
+- `GET /api/proposals/{id}` and `PATCH /api/proposals/{id}`
+- `POST /api/proposals/{id}/publish`
+
+Public customer endpoints use the unguessable published proposal slug and do
+not require a DealConfig account:
+
+- `GET /api/public/{slug}`
+- `POST /api/public/{slug}/accept`
+- `POST /api/public/{slug}/view`
+- Customer page: `/p/{slug}`
+
+The public acceptance request supplies the customer's name and email, selected
+add-on IDs, and an optional maintenance plan ID. Prices and totals are always
+recalculated from the stored proposal. One-time totals remain separate from
+monthly or yearly maintenance charges. Acceptance stores a commercial
+acknowledgement snapshot; it is not an electronic signature.
+
+Publishing requires a client name or company, seller company, project
+description, at least one scope item, positive base price, supported currency,
+and commercial terms. Published proposals are immutable.
+Phase 3 uses the existing proposal, response, and activity schema, so it
+requires no new database migration.
 
 ### Local MCP testing
 
@@ -90,7 +123,11 @@ CAD, EUR, GBP, INR, JPY, KWD, SGD, and USD.
    the OAuth sign-in and consent flow in the browser, then list or call the
    proposal tools. Local OAuth is intended for local development only.
 
-4. An unauthenticated endpoint request should return HTTP 401 with OAuth
+4. To verify the lifecycle through an authenticated MCP client, create a draft
+   with all required publication details, then call `update_proposal` if
+   needed and `publish_proposal` with its returned proposal ID. Open the
+   returned public URL in a browser to review options and submit acceptance.
+5. An unauthenticated endpoint request should return HTTP 401 with OAuth
    protected-resource metadata:
 
    ```powershell
@@ -128,8 +165,11 @@ deployment has been performed by this task.
 In Claude's connector settings, add a custom remote MCP connector with the
 Streamable HTTP server URL `https://<your-domain>/api/mcp`. Start the connection
 and complete the DealConfig OAuth sign-in and consent screens when prompted.
-Claude connector compatibility is not claimed as verified until a deployed
-connector completes a tool call.
+Ask Claude to create a complete draft proposal, update it with
+`update_proposal` if needed, and publish it with `publish_proposal`. Open the
+public URL returned by the tool to review and accept the proposal as a customer.
+Claude performs proposal reasoning externally; DealConfig does not call AI
+model APIs.
 
 ## Verification
 

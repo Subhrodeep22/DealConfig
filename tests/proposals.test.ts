@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   createActivity: vi.fn(),
   findMany: vi.fn(),
   findFirst: vi.fn(),
+  updateMany: vi.fn(),
 }));
 
 vi.mock("../src/lib/prisma", () => ({
@@ -16,6 +17,7 @@ vi.mock("../src/lib/prisma", () => ({
     proposal: {
       findMany: mocks.findMany,
       findFirst: mocks.findFirst,
+      updateMany: mocks.updateMany,
     },
   },
 }));
@@ -48,7 +50,11 @@ const validInput = {
 };
 
 const transaction = {
-  proposal: { create: mocks.createProposal },
+  proposal: {
+    create: mocks.createProposal,
+    findFirst: mocks.findFirst,
+    updateMany: mocks.updateMany,
+  },
   proposalActivity: { create: mocks.createActivity },
 } as unknown as Prisma.TransactionClient;
 
@@ -74,6 +80,9 @@ describe("proposal service", () => {
     expect(toMinorUnits("1000.00", "INR")).toBe(100000);
     expect(toMinorUnits("125", "JPY")).toBe(125);
     expect(toMinorUnits("1.234", "BHD")).toBe(1234);
+    expect(() => toMinorUnits("-1", "USD")).toThrow(
+      "Enter a non-negative decimal amount.",
+    );
     expect(() => toMinorUnits("1.1", "JPY")).toThrow(
       "JPY amounts support at most 0 decimal places.",
     );
@@ -87,6 +96,18 @@ describe("proposal service", () => {
       createProposalInputSchema.safeParse({
         ...validInput,
         basePrice: "100.001",
+      }).success,
+    ).toBe(false);
+    expect(
+      createProposalInputSchema.safeParse({
+        ...validInput,
+        basePrice: "-1",
+      }).success,
+    ).toBe(false);
+    expect(
+      createProposalInputSchema.safeParse({
+        ...validInput,
+        basePrice: "21474836.48",
       }).success,
     ).toBe(false);
   });
@@ -164,6 +185,8 @@ describe("proposal service", () => {
       "create_proposal",
       "list_proposals",
       "get_proposal",
+      "update_proposal",
+      "publish_proposal",
     ]);
 
     const result = await client.callTool({
@@ -178,6 +201,76 @@ describe("proposal service", () => {
         basePriceMinorUnits: 100000,
       }),
     );
+
+    const storedDraft = {
+      id: "proposal-123",
+      userId: "seller-1",
+      slug: "random-public-slug",
+      title: "Website redesign",
+      clientName: "Ada Lovelace",
+      clientEmail: "ada@example.com",
+      clientCompany: "Example Client",
+      sellerCompany: "Example Seller",
+      description: "A website project.",
+      currency: "INR",
+      basePrice: 100000,
+      scope: ["Design"],
+      addOns: [],
+      maintenancePlans: [],
+      milestones: [],
+      estimatedDuration: "8 weeks",
+      terms: "Payment on completion.",
+      status: "DRAFT",
+      expiresAt: null,
+      publishedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      response: null,
+    };
+    mocks.findFirst.mockResolvedValue(storedDraft);
+    mocks.updateMany.mockResolvedValue({ count: 1 });
+    const updateResult = await client.callTool({
+      name: "update_proposal",
+      arguments: {
+        proposalId: "proposal-123",
+        changes: { title: "Updated website proposal" },
+      },
+    });
+    expect(updateResult.isError).not.toBe(true);
+
+    mocks.findFirst
+      .mockResolvedValueOnce(storedDraft)
+      .mockResolvedValueOnce({
+        id: "proposal-123",
+        slug: "random-public-slug",
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      });
+    const publishResult = await client.callTool({
+      name: "publish_proposal",
+      arguments: { proposalId: "proposal-123" },
+    });
+    expect(publishResult.isError).not.toBe(true);
+    expect(publishResult.structuredContent).toEqual(
+      expect.objectContaining({
+        proposalId: "proposal-123",
+        status: "PUBLISHED",
+        publicUrl: "http://localhost:3000/p/random-public-slug",
+      }),
+    );
+
+    mocks.findFirst.mockResolvedValue(null);
+    const missingResult = await client.callTool({
+      name: "get_proposal",
+      arguments: { proposalId: "missing-proposal" },
+    });
+    expect(missingResult.isError).toBe(true);
+    expect(missingResult.structuredContent).toEqual({
+      error: {
+        code: "NOT_FOUND",
+        message: "Proposal not found.",
+      },
+    });
 
     await client.close();
     await server.close();

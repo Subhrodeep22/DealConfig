@@ -222,6 +222,8 @@ describe.runIf(enabled)("authenticated MCP integration", () => {
           "create_proposal",
           "list_proposals",
           "get_proposal",
+          "update_proposal",
+          "publish_proposal",
         ]);
         const result = await client.callTool({
           name: "create_proposal",
@@ -236,6 +238,52 @@ describe.runIf(enabled)("authenticated MCP integration", () => {
         expect(result.structuredContent).toEqual(
           expect.objectContaining({ status: "DRAFT", basePriceMinorUnits: 7500 }),
         );
+        const createContent: unknown = result.structuredContent;
+        const proposalId =
+          typeof createContent === "object" &&
+          createContent !== null &&
+          "proposalId" in createContent &&
+          typeof createContent.proposalId === "string"
+            ? createContent.proposalId
+            : undefined;
+        if (typeof proposalId !== "string") {
+          throw new Error("MCP proposal creation did not return an ID.");
+        }
+        const updateResult = await client.callTool({
+          name: "update_proposal",
+          arguments: {
+            proposalId,
+            changes: {
+              clientName: "OAuth test customer",
+              clientCompany: "Temporary MCP Customer",
+              sellerCompany: "Temporary MCP Seller",
+              description: "An OAuth-authenticated lifecycle test.",
+              terms: "Temporary test terms.",
+            },
+          },
+        });
+        expect(updateResult.isError).not.toBe(true);
+
+        const publishResult = await client.callTool({
+          name: "publish_proposal",
+          arguments: { proposalId },
+        });
+        expect(publishResult.isError).not.toBe(true);
+        expect(publishResult.structuredContent).toEqual(
+          expect.objectContaining({
+            proposalId,
+            status: "PUBLISHED",
+          }),
+        );
+        if (
+          typeof publishResult.structuredContent !== "object" ||
+          publishResult.structuredContent === null ||
+          !("publicUrl" in publishResult.structuredContent) ||
+          typeof publishResult.structuredContent.publicUrl !== "string" ||
+          !publishResult.structuredContent.publicUrl.includes("/p/")
+        ) {
+          throw new Error("MCP publishing did not return a public URL.");
+        }
         await client.close();
       } finally {
         await prisma.oauthClient.deleteMany({ where: { clientId } });
