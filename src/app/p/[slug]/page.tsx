@@ -1,11 +1,13 @@
 import { notFound } from "next/navigation";
+import { Clock } from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
+import { PublicProposalView } from "@/components/proposals/public-proposal";
 import {
   ProposalExpiredError,
   type PublicProposal,
   getPublicProposal,
 } from "@/lib/services/proposal-lifecycle";
 import { ProposalNotFoundError } from "@/lib/services/proposals";
-import { PublicProposalView } from "@/components/proposals/public-proposal";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
@@ -30,14 +32,25 @@ export default async function PublicProposalPage({ params }: PageProps) {
 
   if (expired) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center px-5 py-12">
-        <h1 className="text-2xl font-semibold text-slate-950">
-          This proposal has expired
-        </h1>
-        <p className="mt-2 text-sm leading-6 text-slate-600">
-          Contact the proposal sender if you need an updated version.
-        </p>
-      </main>
+      <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+        <div className="border-b border-slate-200 bg-white">
+          <div className="mx-auto flex h-16 max-w-4xl items-center px-5">
+            <BrandMark />
+          </div>
+        </div>
+        <main className="mx-auto flex max-w-lg flex-col items-start px-5 py-20">
+          <span className="grid size-11 place-items-center rounded-lg bg-amber-50 text-amber-700">
+            <Clock aria-hidden="true" className="size-5" />
+          </span>
+          <h1 className="mt-5 text-2xl font-semibold tracking-tight text-[#0F172A]">
+            This proposal has expired
+          </h1>
+          <p className="mt-2 text-sm leading-6 text-[#64748B]">
+            The validity window for this commercial proposal has passed. Please
+            contact the sender if you need an updated proposal link.
+          </p>
+        </main>
+      </div>
     );
   }
   if (!proposal) {

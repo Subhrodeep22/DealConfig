@@ -13,8 +13,12 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "DealConfig",
-  description: "From sales conversations to interactive proposals.",
+  title: {
+    default: "DealConfig — From conversation to commercial agreement",
+    template: "%s | DealConfig",
+  },
+  description:
+    "Create commercial proposals with Claude, refine them in DealConfig, and let clients configure and accept the right solution.",
 };
 
 export default function RootLayout({
