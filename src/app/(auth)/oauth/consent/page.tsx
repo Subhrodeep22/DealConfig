@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { BrandMark } from "@/components/brand-mark";
 import { OAuthConsentForm } from "@/components/auth/oauth-consent-form";
+import { validateOAuthConsentRequest } from "@/lib/oauth/consent-request";
 import { getServerSession } from "@/lib/session";
 
 type ConsentPageProps = {
@@ -11,33 +12,40 @@ export default async function OAuthConsentPage({
   searchParams,
 }: ConsentPageProps) {
   const query = await searchParams;
-  const session = await getServerSession();
-  if (!session) {
-    const queryParams = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) {
-      if (typeof value === "string") {
-        queryParams.set(key, value);
-      } else if (Array.isArray(value)) {
-        value.forEach((item) => queryParams.append(key, item));
-      }
+  const requestParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (typeof value === "string") {
+      requestParams.set(key, value);
+    } else if (Array.isArray(value)) {
+      value.forEach((item) => requestParams.append(key, item));
     }
-    const queryString = queryParams.toString();
-    redirect(`/login${queryString ? `?${queryString}` : ""}`);
+  }
+  const consentRequest = await validateOAuthConsentRequest(
+    requestParams,
+    process.env.BETTER_AUTH_SECRET,
+  );
+
+  if (!consentRequest.valid) {
+    console.warn("OAuth consent request rejected.", {
+      reason: consentRequest.reason,
+    });
   }
 
-  const clientId = typeof query.client_id === "string" ? query.client_id : "";
-  const scope = typeof query.scope === "string" ? query.scope : "";
-  const code = typeof query.code === "string" ? query.code : "";
+  const session = await getServerSession();
+  if (!session && consentRequest.valid) {
+    const queryString = requestParams.toString();
+    redirect(`/login${queryString ? `?${queryString}` : ""}`);
+  }
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-10">
       <div className="mb-8">
         <BrandMark />
       </div>
-      {clientId && code ? (
+      {consentRequest.valid ? (
         <OAuthConsentForm
-          clientId={clientId}
-          scopes={scope.split(/\s+/).filter(Boolean)}
+          clientId={consentRequest.clientId}
+          scopes={consentRequest.scopes}
         />
       ) : (
         <section className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">

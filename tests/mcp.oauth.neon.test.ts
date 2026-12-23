@@ -33,12 +33,15 @@ describe.runIf(enabled)("authenticated MCP integration", () => {
         "@modelcontextprotocol/client"
       );
       const { auth } = await import("../src/lib/auth");
+      const { validateOAuthConsentRequest } = await import(
+        "../src/lib/oauth/consent-request"
+      );
       const { POST } = await import("../src/app/api/mcp/route");
       const { mcpResourceUrl } = await import("../src/lib/mcp/config");
       const { prisma } = await import("../src/lib/prisma");
 
       const email = `mcp-oauth-${randomUUID()}@example.invalid`;
-      const clientId = `mcp-oauth-test-${randomUUID()}`;
+      const clientId = `https://client.example.test/metadata/${randomUUID()}`;
       const redirectUri = "http://localhost:3088/callback";
       const verifier = randomUUID() + randomUUID();
       const challenge = createHash("sha256")
@@ -135,6 +138,13 @@ describe.runIf(enabled)("authenticated MCP integration", () => {
         );
         expect(consentUrl.pathname).toBe("/oauth/consent");
         const consentParams = consentUrl.searchParams;
+        expect(consentParams.has("code")).toBe(false);
+        await expect(
+          validateOAuthConsentRequest(
+            consentParams,
+            process.env.BETTER_AUTH_SECRET,
+          ),
+        ).resolves.toMatchObject({ valid: true, clientId });
         const signedNames = consentParams.getAll("ba_param");
         const oauthQuery = new URLSearchParams();
         for (const [key, value] of consentParams.entries()) {

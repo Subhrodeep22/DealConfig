@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { LockKeyhole, Mail, UserPlus, UserRound } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
@@ -11,6 +11,9 @@ import { AuthPanel } from "@/components/auth/auth-panel";
 
 export function RegisterForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const loginQuery = searchParams.toString();
+  const loginHref = loginQuery ? `/login?${loginQuery}` : "/login";
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -124,7 +127,7 @@ export function RegisterForm() {
         Already have an account?{" "}
         <Link
           className="font-semibold text-emerald-700 underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-emerald-600"
-          href="/login"
+          href={loginHref}
         >
           Sign in
         </Link>
