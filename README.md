@@ -1,36 +1,144 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# DealConfig
 
-## Getting Started
+Interactive commercial proposal platform for agencies and consultancies. The
+application uses Next.js App Router, TypeScript, Tailwind CSS, shadcn/ui, Better
+Auth, Prisma, and Neon PostgreSQL. MCP clients can manage proposals through an
+OAuth-protected remote server; all proposal content and reasoning are supplied
+by the external MCP client. DealConfig does not call AI model APIs.
 
-First, run the development server:
+## Setup
+
+1. Install dependencies:
+
+   ```bash
+   npm install
+   ```
+
+2. Copy the environment template:
+
+   ```bash
+   copy .env.example .env
+   ```
+
+3. Configure a Neon PostgreSQL connection and a unique Better Auth secret:
+
+   ```text
+   DATABASE_URL=postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require
+   BETTER_AUTH_SECRET=<long-random-secret>
+   BETTER_AUTH_URL=http://localhost:3000
+   NEXT_PUBLIC_APP_URL=http://localhost:3000
+   ```
+
+   For production, set both URL values to the same canonical HTTPS application
+   origin, for example `https://proposals.example.com`. `NEXT_PUBLIC_APP_URL`
+   determines the MCP resource identifier (`/api/mcp`), and production requests
+   are rejected if this origin is not HTTPS. Keep `BETTER_AUTH_SECRET` private
+   and use the same value across the application's server instances.
+
+4. Generate the Prisma client and apply migrations:
+
+   ```bash
+   npm run prisma:generate
+   npx prisma migrate deploy
+   ```
+
+5. Start the application:
+
+   ```bash
+   npm run dev
+   ```
+
+Open `http://localhost:3000`.
+
+## MCP server
+
+The remote MCP endpoint is `https://<your-domain>/api/mcp` (locally:
+`http://localhost:3000/api/mcp`). It uses the official MCP TypeScript server SDK
+with Streamable HTTP and per-request server instances; it does not depend on
+serverless in-memory session affinity. Better Auth provides OAuth 2.1 discovery,
+authorization-code and PKCE flows, resource-bound access tokens, and a DealConfig
+consent page. CIMD client metadata is supported; unauthenticated dynamic client
+registration is disabled.
+
+The endpoint accepts authenticated requests only. Tokens must be issued for the
+exact MCP resource URL and include the `mcp:proposals` scope. The authenticated
+Better Auth subject is used as the seller ID; ownership is enforced in every
+proposal query. The MCP tools are:
+
+- `create_proposal` creates a DRAFT proposal and its CREATED activity record.
+- `list_proposals` lists only the signed-in seller's proposals.
+- `get_proposal` retrieves a proposal by its DealConfig ID, with cross-account
+  access reported as not found.
+
+Tool monetary inputs are decimal strings in major currency units (for example,
+`"1000.00"` INR means 1,000 rupees, not 100,000 paise). Responses label stored
+values as integer minor currency units. Supported currencies are AED, AUD, BHD,
+CAD, EUR, GBP, INR, JPY, KWD, SGD, and USD.
+
+### Local MCP testing
+
+1. Apply migrations and start the app as described above.
+2. Run `npm test` to verify proposal validation, ownership filters, and MCP tool
+   discovery/invocation with the official MCP client SDK.
+3. For an authenticated interactive check, start the official MCP Inspector:
+
+   ```bash
+   npx @modelcontextprotocol/inspector
+   ```
+
+   Choose Streamable HTTP and enter `http://localhost:3000/api/mcp`. Complete
+   the OAuth sign-in and consent flow in the browser, then list or call the
+   proposal tools. Local OAuth is intended for local development only.
+
+4. An unauthenticated endpoint request should return HTTP 401 with OAuth
+   protected-resource metadata:
+
+   ```powershell
+   curl.exe -i -X POST http://localhost:3000/api/mcp `
+     -H "Content-Type: application/json" `
+     -d "{}"
+   ```
+
+### Vercel deployment
+
+1. Import the repository into Vercel and select the Next.js framework preset.
+2. Configure these environment variables for the Production environment:
+   - `DATABASE_URL`: Neon PostgreSQL connection string with TLS enabled.
+   - `BETTER_AUTH_SECRET`: a unique cryptographically random secret.
+   - `BETTER_AUTH_URL`: the canonical HTTPS origin, for example
+     `https://proposals.example.com`.
+   - `NEXT_PUBLIC_APP_URL`: the same canonical HTTPS origin without a path,
+     for example `https://proposals.example.com`.
+3. Apply the additive Prisma migrations to the intended Neon database before
+   sending production traffic:
+
+   ```bash
+   npx prisma migrate deploy
+   ```
+
+4. Deploy the application. Confirm the production domain is used consistently
+   for Better Auth's issuer and the MCP resource URL. Do not expose
+   `DATABASE_URL` or `BETTER_AUTH_SECRET` to client-side code.
+
+The deployment instructions prepare the project for Vercel; no external
+deployment has been performed by this task.
+
+### Claude custom connector
+
+In Claude's connector settings, add a custom remote MCP connector with the
+Streamable HTTP server URL `https://<your-domain>/api/mcp`. Start the connection
+and complete the DealConfig OAuth sign-in and consent screens when prompted.
+Claude connector compatibility is not claimed as verified until a deployed
+connector completes a tool call.
+
+## Verification
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run typecheck
+npm run lint
+npm run test
+npm run prisma:validate
+npm run prisma:generate
+npm audit
+npm run build
 ```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
